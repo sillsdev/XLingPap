@@ -1,5 +1,7 @@
 # This workflow will build a signed macOS installer for XLingPaper config-only
-
+################
+## NOTE: the productsign does not work
+################
 name: XLingPaper macOS Config Build Installer with Version
 
 on:

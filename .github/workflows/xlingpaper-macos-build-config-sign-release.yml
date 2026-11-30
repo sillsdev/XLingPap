@@ -1,0 +1,174 @@
+# This workflow will build a signed macOS installer for XLingPaper config-only
+
+name: XLingPaper macOS Config Build Installer with Version
+
+on:
+  push:
+    tags:
+      - 'v*'  # Build the app for commits that are tagged starting with 'v' e.g. v1.2.3
+      # to tag a commit, use "git tag v1.2.3"
+      # when you then use "git push origin v1.2.3" this workflow will be invoked
+#  workflow_dispatch:
+
+jobs:
+  build-installer:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: '0'
+
+      - name: Set and validate version
+        uses: ./.github/actions/set-validate-version
+
+# macOS does not allow for JDK 8 and we need it so compiling cannot be done here
+
+      - name: 'create XLingPaper Configuration Folder'
+        uses:  ./.github/actions/macos-create-xlp-config-folder
+
+      - name: Install Packages CLI
+        run: |
+          curl -L http://s.sudre.free.fr/Software/files/Packages.dmg -o Packages.dmg
+          hdiutil mount Packages.dmg
+          # Use a wildcard to handle "Packages 1.2.11" or any other version
+          sudo installer -pkg /Volumes/Packages*/Install\ Packages.pkg -target /
+          # Unmount using the same wildcard
+          hdiutil unmount /Volumes/Packages*
+
+      - name: Add certificate to Keychain
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PWD: ${{ secrets.SIL_APPLE_DEVELOPER_ID_APPLICATION_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.SIL_APPLE_DEVELOPER_ID_APPLICATION_PASSWORD }}
+        run: |
+          # Create a temporary keychain
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+
+          # Import the certificate
+          curl -O ${{ secrets.SIL_APPLE_DEVELOPER_ID_APPLICATION_CERT_URL }}
+          security import sil_developer_id_application_cert.p12 -k build.keychain -P ${{ secrets.SIL_APPLE_DEVELOPER_ID_APPLICATION_PASSWORD }} -T /usr/bin/codesign
+
+          # Allow codesign to access the certificate without prompts
+          #echo before allow codesign to access the certificate without prompts
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
+          #echo after allow codesign to access the certificate without prompts
+
+      - name: Build .pkg Installer
+        run: |
+          # Navigate to the directory containing the .pkgproj file
+          cd installers/macos/XLingPapConfigMacros
+          chmod a+x *.sh
+          cd ../XLingPaperConfigFiles4xxe7
+          sed -i '' "s/3.16.0/${{ env.VERSION }}/" ReadMe.rtf
+          sed -i '' "s/3.16.0/${{ env.VERSION }}/" XLingPaperConfigFiles4xxe7.pkgproj
+          packagesbuild --project XLingPaperConfigFiles4xxe7.pkgproj --package-version ${{ env.VERSION }}
+          pwd
+          ls -l
+          ls -l build
+          cd build
+          productsign --sign "${{ vars.SIL_APPLE_CODESIGN_IDENTITY }}" \
+             XLingPaperConfigurationFiles7n8-${{ env.VERSION }}.pkg \
+             XLingPaperConfigurationFiles7n8-${{ env.VERSION }}Signed.pkg
+#          productsign --sign "${{ vars.SIL_APPLE_CODESIGN_IDENTITY }}" \
+#             XLingPaperConfigurationFiles7n8-3.18.3.pkg \
+#             XLingPaperConfigurationFiles7n8-3.18.3Signed.pkg
+
+      - name: Create DMG with hdiutil
+        run: |
+          # Create a folder to hold the DMG contents
+          cd installers/macos/XLingPaperConfigFiles4xxe7/build
+          mkdir -p dmg_root
+          cp XLingPaperConfigurationFiles7n8*.pkg dmg_root/
+
+          # Create the DMG
+          # -volname: The name shown when the DMG is mounted
+          # -srcfolder: The source directory
+          # -ov: Overwrite existing file
+          # -format: UDZO is the standard compressed format
+          hdiutil create -volname "XLingPaper Config-only Installer" \
+                         -srcfolder dmg_root \
+                         -ov -format UDZO \
+                         XLingPaper${{ env.VERSION }}UpdateConfigOnly.dmg
+          pwd
+          ls -lR
+#          hdiutil create -volname "XLingPaper Config-only Installer" \
+#                         -srcfolder dmg_root \
+#                         -ov -format UDZO \
+#                         XLingPaper3.18.3UpdateConfigOnly.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XLingPaperConfig
+          path: installers/macos/XLingPaperConfigFiles4xxe7/build/XLingPaper*UpdateConfigOnly.dmg
+          if-no-files-found: error
+
+
+      # Verify the signature
+      - name: Verify signature
+        run: |
+          codesign --verify --verbose LingTreeSigned.dmg
+
+#      # Clean up keychain
+#      - name: Clean up keychain
+#        if: always()
+#        run: |
+#          security delete-keychain build.keychain || true
+
+     # Notarize the DMG
+      - name: Notarize DMG
+        uses: lando/notarize-action@v2
+        with:
+          product-path: LingTreeSigned.dmg
+          appstore-connect-username: ${{ secrets.SIL_APPLE_NOTARIZATION_USERNAME }}
+          appstore-connect-password: ${{ secrets.SIL_APPLE_NOTARIZATION_PASSWORD }}
+          appstore-connect-team-id: "3YE4W86L3G"
+          verbose: true
+#          appstore-connect-team-id: ${{ secrets.APPLE_TEAM_ID }}
+
+      # Staple the notarization ticket
+      - name: Staple Notarization Ticket
+        run: |
+          #echo time stamp for stapling
+          #ls -l LingTreeSigned.dmg
+          #echo before stapling
+          xcrun stapler staple LingTreeSigned.dmg
+          #echo after stapling
+          #ls -l LingTreeSigned.dmg
+          echo rename to include version number
+          cp LingTreeSigned.dmg LingTree-3.18.3.dmg
+          #cp LingTreeSigned.dmg LingTree-${{ env.VERSION }}.dmg
+
+#      - name: Create Release
+#        uses: softprops/action-gh-release@v2
+#        with:
+#          files: LingTree-*.dmg
+#          body: |
+#            Release for version ${{ github.ref }}
+#          draft: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LingTreeSigned
+          path: LingTree*.dmg
+          #path: LingTree-*.dmg
+          if-no-files-found: error
+
+  create-release:
+    name: Create Release
+    needs: build-installer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: XLingPaperConfig
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: XLingPaper*UpdateConfigOnly.dmg
+          body: |
+            Release for version ${{ github.ref }}
+          draft: false

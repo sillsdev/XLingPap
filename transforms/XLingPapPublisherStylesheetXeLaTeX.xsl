@@ -5346,13 +5346,16 @@
         </xsl:if>
         <xsl:if test="not($layoutInfo/../@beginsparagraph='yes')">
             <!-- We need to do the needspace here or we get too much extra vertical space or we can strand a title 
-             at the bottom of a page. -->
-            <tex:cmd name="XLingPaperneedspace">
-                <tex:parm>
-                    <xsl:text>3</xsl:text>
-                    <tex:cmd name="baselineskip" gr="0"/>
-                </tex:parm>
-            </tex:cmd>
+            at the bottom of a page. -->
+            <xsl:if test="not(name($layoutInfo)='numberLayout' and starts-with(name($layoutInfo/..),'section'))">
+                <!-- skip it, though, for the case of a numberLayout in a sectionLayout -->
+                <tex:cmd name="XLingPaperneedspace">
+                    <tex:parm>
+                        <xsl:text>3</xsl:text>
+                        <tex:cmd name="baselineskip" gr="0"/>
+                    </tex:parm>
+                </tex:cmd>
+            </xsl:if>
         </xsl:if>
         <xsl:if test="$layoutInfo/@linebefore='yes'">
             <xsl:call-template name="DoLineBefore">

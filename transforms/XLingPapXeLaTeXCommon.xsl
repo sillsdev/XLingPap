@@ -9678,7 +9678,7 @@
                 </xsl:variable>
                 <xsl:variable name="sEndPage" select="document($sIndexFile)/idx/indexitem[@ref=$sIndexedRangeEndID]/@page"/>
                 <xsl:if test="$sPage != $sEndPage">
-                    <xsl:text>-</xsl:text>
+                    <xsl:text>–</xsl:text>
                     <xsl:call-template name="OutputIndexedItemsPageNumber">
                         <xsl:with-param name="sIndexedItemID" select="$sIndexedRangeEndID"/>
                         <xsl:with-param name="sPage" select="$sEndPage"/>

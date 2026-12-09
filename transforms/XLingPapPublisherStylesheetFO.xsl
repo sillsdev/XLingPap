@@ -7501,7 +7501,7 @@ not using
             <xsl:variable name="sBeginId" select="@id"/>
             <xsl:for-each select="//indexedRangeEnd[@begin=$sBeginId][1]">
                 <!-- only use first one because that's all there should be -->
-                <xsl:text>-</xsl:text>
+                <xsl:text>–</xsl:text>
                 <xsl:call-template name="OutputIndexedItemsPageNumber">
                     <xsl:with-param name="sIndexedItemID">
                         <xsl:call-template name="CreateIndexedItemID">
